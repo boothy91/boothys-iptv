@@ -19,9 +19,6 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 
@@ -49,8 +46,8 @@ private object SportsData {
                 val url = URL("https://www.thesportsdb.com/api/v1/json/3/eventsday.php?d=$day&s=" +
                     java.net.URLEncoder.encode(sport, "UTF-8"))
                 val connection = (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 9000
-                    readTimeout = 12000
+                    connectTimeout = 4000
+                    readTimeout = 5000
                     setRequestProperty("User-Agent", "Vexora IPTV/1.0")
                 }
                 try {
@@ -67,8 +64,11 @@ private object SportsData {
                         val timestamp = e.optString("strTimestamp")
                         val time = runCatching {
                             if (timestamp.isNotBlank()) {
-                                val instant = Instant.parse(timestamp)
-                                DateTimeFormatter.ofPattern("HH:mm", Locale.UK).withZone(ZoneId.systemDefault()).format(instant)
+                                val utc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+                                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                                }
+                                val parsed = utc.parse(timestamp.take(19))
+                                if (parsed != null) SimpleDateFormat("HH:mm", Locale.UK).format(parsed) else "Time TBC"
                             } else e.optString("strTime").take(5).ifBlank { "Time TBC" }
                         }.getOrDefault("Time TBC")
                         out[id] = SportsEvent(id, sport, e.optString("strLeague"), title, home, away, time)
@@ -169,9 +169,9 @@ fun SportsScreen(onPlay: (Item) -> Unit) {
                         Text(event.title, color = cs.onSurface, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                         if (event.league.isNotBlank()) Text(event.league, color = cs.onSurfaceVariant, fontSize = 12.sp)
                         Spacer(Modifier.height(10.dp))
-                        Text("Matching channels in your playlist", color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Possible channels in your playlist", color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         if (matches.isEmpty()) {
-                            Text("No obvious channel-name match found.", color = cs.onSurfaceVariant, fontSize = 12.sp)
+                            Text("No likely channel-name match found.", color = cs.onSurfaceVariant, fontSize = 12.sp)
                         } else {
                             matches.forEach { channel ->
                                 TextButton(onClick = { onPlay(channel) }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
