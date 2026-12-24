@@ -145,6 +145,7 @@ class Nav {
     var searching by mutableStateOf(false)
     var guide by mutableStateOf(false)
     var settings by mutableStateOf(false)
+    var sports by mutableStateOf(false)
     var gcat by mutableStateOf<Cat?>(null)
     var favs by mutableStateOf(false)
     var home by mutableStateOf(true)
@@ -357,15 +358,16 @@ fun hm(t: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(
     var searching by nav::searching
     var guide by nav::guide
     var settings by nav::settings
+    var sports by nav::sports
     var favs by nav::favs
     var home by nav::home
     var foc by remember { mutableStateOf<Item?>(null) }
     var dlg by remember { mutableStateOf<Dlg?>(null) }
     fun go(s: String) {
-        searching = false; guide = false; settings = false; favs = false; home = false; ser = null; cat = null; foc = null
-        when (s) { "home" -> home = true; "guide" -> guide = true; "favs" -> favs = true; "search" -> searching = true; "settings" -> settings = true; else -> tab = s }
+        searching = false; guide = false; settings = false; favs = false; sports = false; home = false; ser = null; cat = null; foc = null
+        when (s) { "home" -> home = true; "guide" -> guide = true; "favs" -> favs = true; "search" -> searching = true; "sports" -> sports = true; "settings" -> settings = true; else -> tab = s }
     }
-    val overlay = searching || guide || settings || favs
+    val overlay = searching || guide || settings || favs || sports
     BackHandler(ser != null) { ser = null }
     BackHandler(cat != null && ser == null && tab != "live" && !overlay && !home) { cat = null }
     BackHandler(overlay || (!home && ser == null && (cat == null || tab == "live"))) { go("home") }
@@ -391,7 +393,7 @@ fun hm(t: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(
     }
     fun cwMenu(w: CW) { dlg = Dlg(w.name, listOf("Remove from Continue Watching" to { Repo.removeCW(w.url) })) }
     val loading = Repo.items.isEmpty() && !Repo.status.startsWith("Load failed") && !Repo.status.startsWith("Problem")
-    val section = if (settings) "settings" else if (guide) "guide" else if (favs) "favs" else if (searching) "search" else if (home) "home" else tab
+    val section = if (settings) "settings" else if (sports) "sports" else if (guide) "guide" else if (favs) "favs" else if (searching) "search" else if (home) "home" else tab
     LaunchedEffect(Unit) { Repo.checkUpdate() }
     Row(Modifier.fillMaxSize()) {
         Column(
@@ -399,7 +401,7 @@ fun hm(t: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text("Vexora", color = VCyan, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp, bottom = 10.dp))
-            listOf("home" to "Home", "live" to "Live TV", "movie" to "Movies", "series" to "Series", "guide" to "TV Guide", "favs" to "Favourites", "search" to "Search")
+            listOf("home" to "Home", "live" to "Live TV", "series" to "Series", "movie" to "Movies", "sports" to "Sports")
                 .forEach { (k, l) -> Tile(l, sel = section == k, mod = Modifier.fillMaxWidth()) { go(k) } }
             Spacer(Modifier.height(10.dp))
             Tile("Update", mod = Modifier.fillMaxWidth()) { Repo.refresh() }
@@ -412,6 +414,7 @@ fun hm(t: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     settings -> Settings(dark, onTheme, onLogout)
+                    sports -> SportsScreen { channel -> open(channel) }
                     guide -> Guide(nav, { favMenu(it) }) { ch, l -> open(ch, l) }
                     favs -> Favourites({ foc = it }, { favMenu(it) }) { i, l -> open(i, l) }
                     searching -> Search({ favMenu(it) }) { i -> open(i) }
