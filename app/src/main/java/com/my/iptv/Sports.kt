@@ -50,7 +50,7 @@ private object SportsData {
             val dateLabel = labelFormat.format(date)
             sports.forEach { sport ->
                 runCatching {
-                    val url = URL("https://www.thesportsdb.com/api/v1/json/3/eventsday.php?d=$day&s=" +
+                    val url = URL("https://www.thesportsdb.com/api/v1/json/123/eventsday.php?d=$day&s=" +
                     java.net.URLEncoder.encode(sport, "UTF-8"))
                 val connection = (url.openConnection() as HttpURLConnection).apply {
                     connectTimeout = 4000
