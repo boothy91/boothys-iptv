@@ -24,6 +24,8 @@ import java.util.Locale
 
 private data class SportsEvent(
     val id: String,
+    val dateKey: String,
+    val dateLabel: String,
     val sport: String,
     val league: String,
     val title: String,
@@ -38,12 +40,17 @@ private object SportsData {
         "Rugby", "Cricket", "Motorsport", "Tennis", "Golf", "Boxing"
     )
 
-    fun today(): List<SportsEvent> {
-        val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    fun nextThreeDays(): List<SportsEvent> {
+        val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val labelFormat = SimpleDateFormat("EEEE d MMMM", Locale.UK)
         val out = LinkedHashMap<String, SportsEvent>()
-        sports.forEach { sport ->
-            runCatching {
-                val url = URL("https://www.thesportsdb.com/api/v1/json/3/eventsday.php?d=$day&s=" +
+        for (offset in 0..2) {
+            val date = Date(System.currentTimeMillis() + offset * 24L * 60L * 60L * 1000L)
+            val day = dayFormat.format(date)
+            val dateLabel = labelFormat.format(date)
+            sports.forEach { sport ->
+                runCatching {
+                    val url = URL("https://www.thesportsdb.com/api/v1/json/3/eventsday.php?d=$day&s=" +
                     java.net.URLEncoder.encode(sport, "UTF-8"))
                 val connection = (url.openConnection() as HttpURLConnection).apply {
                     connectTimeout = 4000
@@ -71,14 +78,15 @@ private object SportsData {
                                 if (parsed != null) SimpleDateFormat("HH:mm", Locale.UK).format(parsed) else "Time TBC"
                             } else e.optString("strTime").take(5).ifBlank { "Time TBC" }
                         }.getOrDefault("Time TBC")
-                        out[id] = SportsEvent(id, sport, e.optString("strLeague"), title, home, away, time)
+                        out["$day-$id"] = SportsEvent("$day-$id", day, dateLabel, sport, e.optString("strLeague"), title, home, away, time)
                     }
                 } finally {
                     connection.disconnect()
                 }
             }
+            }
         }
-        return out.values.sortedWith(compareBy<SportsEvent>({ it.time == "Time TBC" }, { it.time }, { it.sport }, { it.title }))
+        return out.values.sortedWith(compareBy<SportsEvent>({ it.dateKey }, { it.time == "Time TBC" }, { it.time }, { it.sport }, { it.title }))
     }
 }
 
@@ -127,18 +135,18 @@ fun SportsScreen(onPlay: (Item) -> Unit) {
     LaunchedEffect(refresh) {
         loading = true
         error = ""
-        val result = withContext(Dispatchers.IO) { runCatching { SportsData.today() } }
+        val result = withContext(Dispatchers.IO) { runCatching { SportsData.nextThreeDays() } }
         result.onSuccess { events = it }
-            .onFailure { error = it.message ?: "Unable to load today's sports schedule." }
-        if (events.isEmpty() && error.isBlank()) error = "No fixtures were returned for today."
+            .onFailure { error = it.message ?: "Unable to load the sports schedule." }
+        if (events.isEmpty() && error.isBlank()) error = "No fixtures were returned for the next three days."
         loading = false
     }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Sports today", color = cs.onSurface, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                Text(SimpleDateFormat("EEEE d MMMM yyyy", Locale.UK).format(Date()) + " · Local time",
+                Text("Sports – next 3 days", color = cs.onSurface, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Text("Today and the following two days · Local time",
                     color = cs.onSurfaceVariant, fontSize = 13.sp)
             }
             TextButton(onClick = { refresh++ }) { Text("Refresh") }
@@ -149,33 +157,42 @@ fun SportsScreen(onPlay: (Item) -> Unit) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator()
                     Spacer(Modifier.height(10.dp))
-                    Text("Finding today's fixtures…", color = cs.onSurfaceVariant)
+                    Text("Finding fixtures for the next three days…", color = cs.onSurfaceVariant)
                 }
             }
             error.isNotBlank() -> Text(error, color = cs.onSurfaceVariant, modifier = Modifier.padding(12.dp))
-            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(events, key = { it.id }) { event ->
-                    val matches = remember(event.id, Repo.tick) { playlistMatches(event) }
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                            .background(cs.surfaceVariant).padding(14.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(event.time, color = cs.primary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.width(10.dp))
-                            Text(event.sport, color = cs.onSurfaceVariant, fontSize = 12.sp)
+            else -> {
+                val groupedEvents = events.groupBy { it.dateKey }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    groupedEvents.forEach { (dateKey, dayEvents) ->
+                        item(key = "date-$dateKey") {
+                            Text(dayEvents.first().dateLabel, color = cs.primary, fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Text(event.title, color = cs.onSurface, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                        if (event.league.isNotBlank()) Text(event.league, color = cs.onSurfaceVariant, fontSize = 12.sp)
-                        Spacer(Modifier.height(10.dp))
-                        Text("Possible channels in your playlist", color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        if (matches.isEmpty()) {
-                            Text("No likely channel-name match found.", color = cs.onSurfaceVariant, fontSize = 12.sp)
-                        } else {
-                            matches.forEach { channel ->
-                                TextButton(onClick = { onPlay(channel) }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
-                                    Text("▶  " + Repo.label(channel), maxLines = 1)
+                        items(dayEvents, key = { it.id }) { event ->
+                            val matches = remember(event.id, Repo.tick) { playlistMatches(event) }
+                            Column(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                                    .background(cs.surfaceVariant).padding(14.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(event.time, color = cs.primary, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(event.sport, color = cs.onSurfaceVariant, fontSize = 12.sp)
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(event.title, color = cs.onSurface, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                if (event.league.isNotBlank()) Text(event.league, color = cs.onSurfaceVariant, fontSize = 12.sp)
+                                Spacer(Modifier.height(10.dp))
+                                Text("Possible channels in your playlist", color = cs.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                if (matches.isEmpty()) {
+                                    Text("No likely channel-name match found.", color = cs.onSurfaceVariant, fontSize = 12.sp)
+                                } else {
+                                    matches.forEach { channel ->
+                                        TextButton(onClick = { onPlay(channel) }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)) {
+                                            Text("▶  " + Repo.label(channel), maxLines = 1)
+                                        }
+                                    }
                                 }
                             }
                         }
